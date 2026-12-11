@@ -8,15 +8,15 @@ Add these repository variables under **Settings → Secrets and variables → Ac
 
 | Variable | Required | Example |
 | --- | --- | --- |
-| `AWS_REGION` | No | `ap-south-1` (default) |
-| `ECR_REPOSITORY` | No | `rtt-frontend` (default; create this ECR repository first) |
+| `AWS_REGION` | No | `ap-southeast-2` (default) |
+| `ECR_REPOSITORY` | No | `rommie/frontend_repo` (default; create this ECR repository first) |
 | `EKS_CLUSTER_NAME` | Yes | Your EKS cluster name |
 | `K8S_NAMESPACE` | No | `default` (default) |
 | `VITE_API_URL` | No (until the backend is deployed) | `https://api.example.com` |
 
-Add `AWS_ROLE_ARN` under **Secrets**. Configure that IAM role's trust policy for GitHub's OIDC provider and this repository's GitHub Actions subject. Grant it ECR authorization token and image push permissions for the repository, `eks:DescribeCluster`, and Kubernetes access to apply Deployments and Services in the target namespace. Configure the role in the EKS cluster's access entries or `aws-auth` mapping as appropriate for the cluster.
+Create a dedicated IAM user for this deployment. In **IAM → Users → [user] → Security credentials → Access keys → Create access key**, create a key for programmatic use and save both values; AWS shows the secret only once. In GitHub, add them under **Repository → Settings → Secrets and variables → Actions → Secrets** as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Grant the IAM user ECR authorization token and image push permissions for the repository, `eks:DescribeCluster`, and Kubernetes access to apply Deployments and Services in the target namespace. Add the user's IAM ARN to the EKS cluster's access entries or `aws-auth` mapping as appropriate for the cluster.
 
-Create the ECR repository before the first run. The role should be limited to this repository and cluster. Do not store AWS access keys in GitHub.
+Create the ECR repository before the first run. Limit the IAM user to this repository and cluster. AWS access keys are long-lived credentials; use a dedicated IAM user, never root keys, keep the keys only in GitHub secrets, and rotate or deactivate them when no longer needed. AWS recommends temporary role credentials where possible.
 
 ## Deployment behavior
 
