@@ -1,0 +1,29 @@
+# Frontend CI/CD to EKS
+
+The GitHub Actions workflow at `.github/workflows/frontend-eks.yml` lints and builds the React app on pull requests. A push to `main` (or a manual run) also builds an image, pushes it to ECR, and rolls it out to EKS. The workflow assumes the GitHub repository contains this frontend at its root.
+
+## GitHub configuration
+
+Add these repository variables under **Settings → Secrets and variables → Actions → Variables**:
+
+| Variable | Required | Example |
+| --- | --- | --- |
+| `AWS_REGION` | No | `ap-south-1` (default) |
+| `ECR_REPOSITORY` | No | `rtt-frontend` (default; create this ECR repository first) |
+| `EKS_CLUSTER_NAME` | Yes | Your EKS cluster name |
+| `K8S_NAMESPACE` | No | `default` (default) |
+| `VITE_API_URL` | Yes | `https://api.example.com` |
+
+Add `AWS_ROLE_ARN` under **Secrets**. Configure that IAM role's trust policy for GitHub's OIDC provider and this repository's GitHub Actions subject. Grant it ECR authorization token and image push permissions for the repository, `eks:DescribeCluster`, and Kubernetes access to apply Deployments and Services in the target namespace. Configure the role in the EKS cluster's access entries or `aws-auth` mapping as appropriate for the cluster.
+
+Create the ECR repository before the first run. The role should be limited to this repository and cluster. Do not store AWS access keys in GitHub.
+
+## Deployment behavior
+
+The workflow tags each image with the commit SHA, applies `k8s/`, updates the Deployment image, and waits for rollout completion. The Service is `LoadBalancer`; EKS provisions an AWS load balancer and exposes its address in:
+
+```sh
+kubectl -n default get service rtt-frontend
+```
+
+Replace `default` with `K8S_NAMESPACE` if configured. AWS load balancers can incur charges. The API URL is compiled into the frontend at build time, so point it at a backend reachable by the users' browsers and configure backend CORS to allow the frontend origin.

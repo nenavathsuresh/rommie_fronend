@@ -1,0 +1,81 @@
+name: Frontend CI/CD to EKS
+
+on:
+  pull_request:
+    paths:
+      - '**'
+      - '.github/workflows/frontend-eks.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**'
+      - '.github/workflows/frontend-eks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'rommie/frontend_repo' }}
+  EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+  K8S_NAMESPACE: ${{ vars.K8S_NAMESPACE || 'default' }}
+  VITE_API_URL: ${{ vars.VITE_API_URL }}
+
+jobs:
+  validate:
+    name: Lint and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  deploy:
+    name: Build and deploy to EKS
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate deployment settings
+        shell: bash
+        run: |
+          test -n "$EKS_CLUSTER_NAME" || { echo 'Set the EKS_CLUSTER_NAME repository variable.'; exit 1; }
+          test -n "$VITE_API_URL" || { echo 'Set the VITE_API_URL repository variable to the deployed backend URL.'; exit 1; }
+          test -n "${{ secrets.AWS_ROLE_ARN }}" || { echo 'Set the AWS_ROLE_ARN repository secret.'; exit 1; }
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build --build-arg VITE_API_URL="$VITE_API_URL" -t "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" .
+          docker push "$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+      - name: Apply manifests and roll out image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          kubectl create namespace "$K8S_NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n "$K8S_NAMESPACE" apply -f k8s/
+          kubectl -n "$K8S_NAMESPACE" set image deployment/rtt-frontend frontend="$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
+          kubectl -n "$K8S_NAMESPACE" rollout status deployment/rtt-frontend --timeout=180s
