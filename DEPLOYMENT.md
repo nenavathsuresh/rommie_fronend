@@ -12,7 +12,7 @@ Add these repository variables under **Settings → Secrets and variables → Ac
 | `ECR_REPOSITORY` | No | `rtt-frontend` (default; create this ECR repository first) |
 | `EKS_CLUSTER_NAME` | Yes | Your EKS cluster name |
 | `K8S_NAMESPACE` | No | `default` (default) |
-| `VITE_API_URL` | Yes | `https://api.example.com` |
+| `VITE_API_URL` | No (until the backend is deployed) | `https://api.example.com` |
 
 Add `AWS_ROLE_ARN` under **Secrets**. Configure that IAM role's trust policy for GitHub's OIDC provider and this repository's GitHub Actions subject. Grant it ECR authorization token and image push permissions for the repository, `eks:DescribeCluster`, and Kubernetes access to apply Deployments and Services in the target namespace. Configure the role in the EKS cluster's access entries or `aws-auth` mapping as appropriate for the cluster.
 
@@ -27,3 +27,5 @@ kubectl -n default get service rtt-frontend
 ```
 
 Replace `default` with `K8S_NAMESPACE` if configured. AWS load balancers can incur charges. The API URL is compiled into the frontend at build time, so point it at a backend reachable by the users' browsers and configure backend CORS to allow the frontend origin.
+
+The frontend can be deployed before the backend. Leave `VITE_API_URL` unset for now; the static site will deploy, but login and other API-backed features will not work until the backend is deployed and its browser-reachable URL is set as `VITE_API_URL`. Push the change to `main` or run **Actions → Frontend CI/CD to EKS → Run workflow** on `main`. After it succeeds, get the frontend load balancer address with `kubectl -n <namespace> get service rtt-frontend`.
